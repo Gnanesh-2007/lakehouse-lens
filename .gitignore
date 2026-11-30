@@ -1,0 +1,15 @@
+.gradle/
+.intellijPlatform/
+.kotlin/
+build/
+**/build/
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+local.properties
+.DS_Store
+Thumbs.db
+fixture-factory/.venv/
+fixture-factory/generated/

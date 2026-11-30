@@ -1,0 +1,16 @@
+<idea-plugin>
+  <!--
+    Companion plugin used ONLY by the :ide-plugin:runSmoke task. It is never packaged into the
+    shipped Marketplace ZIP, so the production artifact stays free of @ApiStatus.Internal usages.
+  -->
+  <id>com.lakehouselens.smoke</id>
+  <name>Lakehouse Smoke Harness</name>
+  <version>0.1.0</version>
+  <vendor>Lakehouse Lens Test</vendor>
+  <idea-version since-build="243"/>
+  <depends>com.intellij.modules.platform</depends>
+  <depends>com.lakehouselens.plugin</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <appStarter id="lakehouse-lens" implementation="com.lakehouselens.plugin.smoke.LakehouseSmokeStarter"/>
+  </extensions>
+</idea-plugin>

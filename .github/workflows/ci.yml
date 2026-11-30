@@ -1,0 +1,106 @@
+name: Lakehouse Lens CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Python 3.12 for real-engine fixtures
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate pinned real-engine Delta & Iceberg fixtures
+        run: |
+          python -m pip install --upgrade pip
+          pip install deltalake==1.7.0 pyiceberg==0.12.0 pyarrow==26.0.1 sqlalchemy==2.1.9
+          python fixture-factory/generate_fixtures.py
+
+      - name: Verify Zero Hadoop on Core Modules
+        run: ./gradlew verifyNoHadoopOnRuntime --no-daemon --console=plain
+
+      - name: Build Plugin Distribution & Verify Clean Packaging + Hard Size Gate
+        run: ./gradlew :ide-plugin:verifyPluginProjectConfiguration :ide-plugin:buildPlugin :ide-plugin:verifyPluginDistClean :ide-plugin:checkPlatformPackageCollisions --no-daemon --console=plain
+
+      - name: Run Full Test Suite (including Packaged-ZIP ClassLoader Smoke Test)
+        run: ./gradlew test --no-daemon --console=plain
+
+  verify-plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Run JetBrains Plugin Verifier
+        run: ./gradlew :ide-plugin:verifyPlugin -PverifyAudienceIdes=true --no-daemon --console=plain
+
+  ide-smoke:
+    # Boots a real headless IntelliJ IDE with the production plugin ZIP and runs the live smoke harness.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Python 3.12 for real-engine fixtures
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate pinned real-engine Delta & Iceberg fixtures
+        run: |
+          python -m pip install --upgrade pip
+          pip install deltalake==1.7.0 pyiceberg==0.12.0 pyarrow==26.0.1 sqlalchemy==2.1.9
+          python fixture-factory/generate_fixtures.py
+
+      - name: Live headless IDE smoke test (production ZIP + real IDE)
+        run: ./gradlew :ide-plugin:runSmoke -PsmokeRequireFixtures=true --no-daemon --console=plain
+
+      - name: Upload smoke logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ide-smoke-logs-${{ matrix.os }}
+          path: |
+            ide-plugin/build/smoke/*/smoke-out.txt
+            ide-plugin/build/smoke/*/stdout.txt
+            ide-plugin/build/smoke/*/stderr.txt
+            ide-plugin/build/smoke/*/log/idea.log
+          if-no-files-found: warn

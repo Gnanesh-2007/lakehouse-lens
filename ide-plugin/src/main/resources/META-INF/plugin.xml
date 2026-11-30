@@ -1,0 +1,50 @@
+<idea-plugin>
+    <id>com.lakehouselens.plugin</id>
+    <name>Lakehouse Lens</name>
+    <vendor url="https://github.com/Gnanesh-2007/lakehouse-lens">Lakehouse Lens</vendor>
+
+    <description><![CDATA[
+    Free, open-source <b>Apache Iceberg</b> and <b>Delta Lake</b> storage inspector directly inside IntelliJ IDEA, PyCharm, and DataGrip — with <b>zero Spark, Trino, or Hadoop cluster</b> required.
+    <ul>
+      <li><b>Time-Scrub File-Layout Heatmap:</b> Scrub across historical snapshots and watch small-file bursts compact into healthy blocks, with delete-file &amp; Deletion Vector overlays and auto density-matrix rendering for massive tables.</li>
+      <li><b>Live Offline Data-Skipping Simulator:</b> Evaluate SQL <code>WHERE</code> predicates directly against Iceberg manifest bounds and Delta stats/partitions to preview exact files scanned vs. pruned without booting a cluster.</li>
+      <li><b>Snapshot Lineage &amp; Field-ID Schema Diff:</b> Inspect commit history, branches, tags, physical-to-logical column mappings, field-ID renames, type widening, and file/byte deltas.</li>
+      <li><b>Calibrated Health &amp; FinOps Profiler:</b> Detect small-file bloat, partition skew (Liquid Clustering &amp; Z-Order aware), delete amplification, snapshot bloat, and estimated monthly S3 GET/scan savings.</li>
+      <li><b>Safe Maintenance SQL Generator:</b> Copy diagnosis-parameterized Spark SQL, Trino, and DuckDB cleanup commands with read-only dry-run previews and retention safety defaults.</li>
+      <li><b>Local &amp; Direct Cloud Storage:</b> Inspect local directories, AWS S3 (Default Chain, SSO/AssumeRole Profiles, Static Keys, Anonymous), Cloudflare R2, SeaweedFS, Ceph, and MinIO using HTTP byte-range reads and OS PasswordSafe credentials. Includes a built-in 1-click 10-snapshot Demo Lakehouse.</li>
+    </ul>
+    <p><i>100% Free &amp; Open Source (Apache-2.0). Independent tool; not affiliated with or endorsed by the Apache Software Foundation, The Linux Foundation, or Databricks.</i></p>
+    ]]></description>
+
+    <change-notes><![CDATA[
+    <ul>
+      <li><b>0.1.0 (Free Edition):</b> Initial public release with full Time-Scrub Heatmap, Offline Data-Skipping Simulator, Snapshot Lineage &amp; Schema Diff, Health &amp; FinOps Profiler, Maintenance SQL Generator, S3/R2/S3-compatible support, and 1-click 10-snapshot Demo Lakehouse.</li>
+    </ul>
+    ]]></change-notes>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow
+                id="Lakehouse Lens"
+                anchor="bottom"
+                secondary="false"
+                icon="/icons/lakehouseLens.svg"
+                factoryClass="com.lakehouselens.plugin.ui.LakehouseToolWindowFactory"/>
+
+        <notificationGroup
+                id="Lakehouse Lens"
+                displayType="BALLOON"/>
+    </extensions>
+
+    <actions>
+        <action
+                id="com.lakehouselens.plugin.InspectLakehouseAction"
+                class="com.lakehouselens.plugin.InspectLakehouseAction"
+                text="Inspect in Lakehouse Lens"
+                description="Inspect this Apache Iceberg or Delta Lake table in Lakehouse Lens"
+                icon="/icons/lakehouseLens.svg">
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>

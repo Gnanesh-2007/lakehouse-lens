@@ -1,0 +1,437 @@
+package com.lakehouselens.plugin.ui
+
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.fileChooser.FileChooser
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.project.DumbAware
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.wm.ToolWindow
+import com.intellij.openapi.wm.ToolWindowFactory
+import com.intellij.ui.components.JBCheckBox
+import com.intellij.ui.components.JBLabel
+import com.intellij.ui.components.JBPanel
+import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTabbedPane
+import com.intellij.ui.components.JBTextArea
+import com.intellij.ui.content.ContentFactory
+import com.intellij.ui.table.JBTable
+import com.intellij.util.ui.JBUI
+import com.lakehouselens.diagnostics.LakehouseInspectionBundle
+import com.lakehouselens.model.SizeBucket
+import com.lakehouselens.plugin.InspectionUiState
+import com.lakehouselens.plugin.LakehouseProjectService
+import com.lakehouselens.plugin.LicenseGate
+import java.awt.BorderLayout
+import java.awt.CardLayout
+import java.awt.Component
+import java.awt.FlowLayout
+import java.awt.Font
+import java.nio.file.Path
+import java.util.Locale
+import javax.swing.BorderFactory
+import javax.swing.Box
+import javax.swing.BoxLayout
+import javax.swing.ButtonGroup
+import javax.swing.JButton
+import javax.swing.JPanel
+import javax.swing.JToggleButton
+import javax.swing.table.DefaultTableModel
+
+/**
+ * Lakehouse Lens Tool Window Factory (Phase 2B Slice 2):
+ * - Header bar with tier badge, Open Local Table, Connect Remote (S3 / R2), 1-click Demo, Clear Cache
+ * - Empty welcome onboarding card
+ * - Tab 1: Time-Scrub File-Layout Heatmap (Graphics2D exact & density-matrix modes + full history scrub)
+ * - Tab 2: Overview, Findings & Partition Skew table
+ * - Tab 3: Live Offline Data-Skipping Simulator
+ * - Tab 4: Snapshot Lineage & Schema/File Diff
+ * - Tab 5: Maintenance SQL Generator
+ */
+class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
+
+    override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
+        val service = LakehouseProjectService.getInstance(project)
+        val initialLicense = LicenseGate.currentStatus()
+
+        val root = JBPanel<JBPanel<*>>(BorderLayout()).apply {
+            border = JBUI.Borders.empty(6)
+        }
+
+        // Top toolbar
+        val headerLeft = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), JBUI.scale(2)))
+        val titleLabel = JBLabel("Lakehouse Lens").apply {
+            font = font.deriveFont(Font.BOLD, JBUI.scale(14).toFloat())
+        }
+        val tierBadge = JBLabel(
+            when {
+                initialLicense.isProActive && initialLicense.isEvaluation -> "[PRO TRIAL]"
+                initialLicense.isProActive -> "[PRO]"
+                else -> "[FREE]"
+            },
+        ).apply {
+            font = font.deriveFont(Font.BOLD, JBUI.scale(11).toFloat())
+            foreground = if (initialLicense.isProActive) LakehouseUiPalette.colorForHealth(100) else LakehouseUiPalette.PRO_ACCENT
+            isVisible = !initialLicense.isFreeEdition
+        }
+        val openLocalButton = JButton("Open Local Table...").apply {
+            addActionListener {
+                val descriptor = FileChooserDescriptorFactory.createSingleFolderDescriptor().apply {
+                    title = "Select Iceberg or Delta Table Root Folder"
+                }
+                val selected = FileChooser.chooseFile(descriptor, project, null)
+                if (selected != null) {
+                    service.inspectLocalTable(Path.of(selected.path))
+                }
+            }
+        }
+        val connectRemoteButton = JButton("Connect Remote (S3 / R2)...").apply {
+            toolTipText = "Inspect Delta or Iceberg tables stored on AWS S3, Cloudflare R2, SeaweedFS, Ceph, or MinIO."
+            addActionListener { RemoteConnectionDialog(project, service).show() }
+        }
+        val loadDemoButton = JButton("Load Demo Lakehouse").apply {
+            font = font.deriveFont(Font.BOLD)
+            toolTipText = "Generate & inspect a 10-version Delta Lake ecommerce_orders table with healthy start, small-file + DV storm, and compaction."
+            addActionListener { service.loadDemoLakehouse() }
+        }
+        val clearCacheButton = JButton("Clear Cache").apply {
+            addActionListener { service.clearMetadataCache() }
+        }
+        val tableHeaderLabel = JBLabel("").apply {
+            foreground = LakehouseUiPalette.TEXT_MUTED
+            font = font.deriveFont(Font.PLAIN, JBUI.scale(12).toFloat())
+            LakehouseUiPalette.disableHtml(this)
+        }
+        headerLeft.add(titleLabel)
+        headerLeft.add(tierBadge)
+        headerLeft.add(openLocalButton)
+        headerLeft.add(connectRemoteButton)
+        headerLeft.add(loadDemoButton)
+        headerLeft.add(clearCacheButton)
+        headerLeft.add(tableHeaderLabel)
+
+        // Card-switched body
+        val cards = CardLayout()
+        val bodyPanel = JPanel(cards)
+
+        // Card 1: Onboarding Welcome view
+        val welcomePanel = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            background = LakehouseUiPalette.SURFACE_BG
+            border = JBUI.Borders.empty(24)
+
+            val h1 = JBLabel("Inspect Apache Iceberg & Delta Lake Locally — Zero Cluster Required").apply {
+                font = font.deriveFont(Font.BOLD, JBUI.scale(15).toFloat())
+                alignmentX = Component.LEFT_ALIGNMENT
+            }
+            val sub = JBLabel("Load the built-in 10-version Delta Lake demo to watch small files & deletion vectors compact across snapshots, or open any local table folder.").apply {
+                foreground = LakehouseUiPalette.TEXT_MUTED
+                border = JBUI.Borders.empty(6, 0, 14, 0)
+                alignmentX = Component.LEFT_ALIGNMENT
+            }
+            val btnRow = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(10), 0)).apply {
+                isOpaque = false
+                alignmentX = Component.LEFT_ALIGNMENT
+                add(
+                    JButton("Load Demo Lakehouse (10 Snapshots)").apply {
+                        font = font.deriveFont(Font.BOLD)
+                        addActionListener { service.loadDemoLakehouse() }
+                    },
+                )
+                add(
+                    JButton("Open Local Table...").apply {
+                        addActionListener { openLocalButton.doClick() }
+                    },
+                )
+                add(
+                    JButton("Connect Remote (S3 / R2)...").apply {
+                        addActionListener { connectRemoteButton.doClick() }
+                    },
+                )
+            }
+            add(h1)
+            add(sub)
+            add(btnRow)
+        }
+
+        // Card 2: Status message (Loading / Failed / Cancelled)
+        val statusTextArea = JBTextArea().apply {
+            isEditable = false
+            font = JBUI.Fonts.create(Font.MONOSPACED, 12)
+            border = JBUI.Borders.empty(8, 10)
+        }
+
+        // Card 3: Interactive Ready Workspace (Tabs)
+        val selectedFileLabel = JBLabel("Click any file tile to inspect its partition, size, and deletion overlays.").apply {
+            foreground = LakehouseUiPalette.TEXT_MUTED
+            font = font.deriveFont(Font.PLAIN, JBUI.scale(11).toFloat())
+            border = JBUI.Borders.empty(3, 8)
+            LakehouseUiPalette.disableHtml(this)
+        }
+        val heatmapPanel = FileLayoutHeatmapPanel { tile ->
+            selectedFileLabel.text = if (tile != null) {
+                val dvNote = if (tile.deleteOverlayCount > 0) " · Deletes/DVs: ${tile.deleteOverlayCount}" else ""
+                "Selected: ${tile.path} · Partition [${tile.partitionDisplay}] · ${LakehouseUiPalette.formatBytes(tile.sizeBytes)} [${tile.sizeBucket.label}]$dvNote"
+            } else {
+                "Click any file tile to inspect its partition, size, and deletion overlays."
+            }
+        }
+        val healthStrip = HealthSummaryStrip {
+            LicenseGate.requestLicense(project = project)
+        }
+        val scrubBar = TimeScrubControlsBar { snapId ->
+            service.scrubToSnapshot(snapId)
+        }
+
+        // Filter/legend bar
+        var activeBucketFilter: SizeBucket? = null
+        var activeDeletesOnly = false
+        val renderModeLabel = JBLabel("").apply {
+            foreground = LakehouseUiPalette.TEXT_MUTED
+            font = font.deriveFont(Font.PLAIN, JBUI.scale(11).toFloat())
+        }
+        val filterBar = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(4), JBUI.scale(2))).apply {
+            isOpaque = false
+            val group = ButtonGroup()
+            val allBtn = JToggleButton("All", true).apply {
+                font = font.deriveFont(Font.PLAIN, JBUI.scale(11).toFloat())
+                addActionListener {
+                    activeBucketFilter = null
+                    heatmapPanel.setFilters(null, activeDeletesOnly)
+                }
+            }
+            group.add(allBtn)
+            add(allBtn)
+            for (bucket in SizeBucket.entries) {
+                val bBtn = JToggleButton(bucket.label).apply {
+                    font = font.deriveFont(Font.PLAIN, JBUI.scale(11).toFloat())
+                    foreground = LakehouseUiPalette.colorForBucket(bucket)
+                    addActionListener {
+                        activeBucketFilter = bucket
+                        heatmapPanel.setFilters(bucket, activeDeletesOnly)
+                    }
+                }
+                group.add(bBtn)
+                add(bBtn)
+            }
+            val delCheck = JBCheckBox("Deletes / DVs Only").apply {
+                font = font.deriveFont(Font.PLAIN, JBUI.scale(11).toFloat())
+                addActionListener {
+                    activeDeletesOnly = isSelected
+                    heatmapPanel.setFilters(activeBucketFilter, isSelected)
+                }
+            }
+            add(delCheck)
+            add(Box.createHorizontalStrut(JBUI.scale(10)))
+            add(renderModeLabel)
+        }
+
+        val heatmapTab = JPanel(BorderLayout()).apply {
+            val topArea = JPanel().apply {
+                isOpaque = false
+                layout = BoxLayout(this, BoxLayout.Y_AXIS)
+                add(healthStrip)
+                add(filterBar)
+            }
+            val bottomArea = JPanel(BorderLayout()).apply {
+                add(selectedFileLabel, BorderLayout.NORTH)
+                add(scrubBar, BorderLayout.SOUTH)
+            }
+            add(topArea, BorderLayout.NORTH)
+            add(
+                JBScrollPane(heatmapPanel).apply {
+                    border = BorderFactory.createLineBorder(LakehouseUiPalette.CARD_BORDER, 1)
+                },
+                BorderLayout.CENTER,
+            )
+            add(bottomArea, BorderLayout.SOUTH)
+        }
+
+        val overviewArea = JBTextArea().apply {
+            isEditable = false
+            font = JBUI.Fonts.create(Font.MONOSPACED, 12)
+            border = JBUI.Borders.empty(8, 10)
+        }
+        val skewTableModel = object : DefaultTableModel(
+            arrayOf("Partition", "Spec ID", "Files", "Total Size", "Small (<16MB)", "Deletes", "Skew"),
+            0,
+        ) {
+            override fun isCellEditable(row: Int, column: Int): Boolean = false
+        }
+        val skewTable = JBTable(skewTableModel).apply {
+            setDefaultRenderer(Any::class.java, LakehouseUiPalette.plainTextTableCellRenderer())
+        }
+        val overviewTab = JPanel(BorderLayout(0, JBUI.scale(8))).apply {
+            border = JBUI.Borders.empty(6)
+            add(
+                JBScrollPane(overviewArea).apply {
+                    border = BorderFactory.createLineBorder(LakehouseUiPalette.CARD_BORDER, 1)
+                },
+                BorderLayout.CENTER,
+            )
+            add(
+                JBScrollPane(skewTable).apply {
+                    preferredSize = java.awt.Dimension(JBUI.scale(600), JBUI.scale(180))
+                },
+                BorderLayout.SOUTH,
+            )
+        }
+
+        val dataSkippingPanel = DataSkippingSimulatorPanel(
+            onSimulate = { sql, onDone ->
+                service.simulatePruningAsync(sql, onDone)
+            },
+            onStartProTrial = { LicenseGate.requestLicense(project = project) },
+        )
+        val lineageDiffPanel = SnapshotLineageDiffPanel(
+            onJumpToSnapshot = { snapId -> service.scrubToSnapshot(snapId) },
+            onComputeDiff = { fromId, toId, onDone ->
+                service.computeSnapshotDiffAsync(fromId, toId, onDone)
+            },
+            onStartProTrial = { LicenseGate.requestLicense(project = project) },
+        )
+        val maintenanceSqlPanel = MaintenanceSqlPanel(
+            onStartProTrial = { LicenseGate.requestLicense(project = project) },
+        )
+
+        val tabs = JBTabbedPane().apply {
+            addTab("Time-Scrub Heatmap", heatmapTab)
+            addTab("Overview & Findings", overviewTab)
+            addTab("Data-Skipping Simulator", dataSkippingPanel)
+            addTab("Lineage & Diff", lineageDiffPanel)
+            addTab("Maintenance SQL", maintenanceSqlPanel)
+        }
+
+        bodyPanel.add(welcomePanel, "WELCOME")
+        bodyPanel.add(JBScrollPane(statusTextArea), "STATUS")
+        bodyPanel.add(tabs, "READY")
+
+        root.add(headerLeft, BorderLayout.NORTH)
+        root.add(bodyPanel, BorderLayout.CENTER)
+
+        val unsubscribe = service.addListener { uiState ->
+            when (uiState) {
+                InspectionUiState.Idle -> {
+                    scrubBar.stopPlayback()
+                    tableHeaderLabel.text = ""
+                    cards.show(bodyPanel, "WELCOME")
+                }
+                is InspectionUiState.Loading -> {
+                    scrubBar.stopPlayback()
+                    tableHeaderLabel.text = "Loading ${uiState.targetLabel}..."
+                    statusTextArea.text = "Inspecting ${uiState.targetLabel}..."
+                    cards.show(bodyPanel, "STATUS")
+                }
+                is InspectionUiState.Cancelled -> {
+                    scrubBar.stopPlayback()
+                    tableHeaderLabel.text = "Cancelled"
+                    statusTextArea.text = "Cancelled inspection of ${uiState.targetLabel}."
+                    cards.show(bodyPanel, "STATUS")
+                }
+                is InspectionUiState.Failed -> {
+                    scrubBar.stopPlayback()
+                    tableHeaderLabel.text = "Failed"
+                    statusTextArea.text = "ERROR: ${uiState.message}"
+                    cards.show(bodyPanel, "STATUS")
+                }
+                is InspectionUiState.Ready -> {
+                    val bundle = uiState.bundle
+                    val s = bundle.state
+                    val h = bundle.healthReport
+                    val isPro = uiState.license.isProActive
+                    tierBadge.isVisible = !uiState.license.isFreeEdition
+                    tierBadge.text = when {
+                        isPro && uiState.license.isEvaluation -> "[PRO TRIAL]"
+                        isPro -> "[PRO]"
+                        else -> "[FREE]"
+                    }
+                    tierBadge.foreground = if (isPro) LakehouseUiPalette.colorForHealth(100) else LakehouseUiPalette.PRO_ACCENT
+                    tableHeaderLabel.text = "${s.tableId} [${s.format}] · ${s.resolutionMethod}"
+                    renderModeLabel.text = if (bundle.heatmapFrame.isDensityMode) {
+                        "Render: Density Matrix (${LakehouseUiPalette.formatCompactCount(bundle.heatmapFrame.totalFiles)} files)"
+                    } else {
+                        "Render: Exact Tiles (${bundle.heatmapFrame.items.size} file(s))"
+                    }
+                    healthStrip.update(h, isPro)
+                    heatmapPanel.setFrame(bundle.heatmapFrame)
+                    scrubBar.updateTimeline(
+                        timeline = uiState.timelineSnapshots,
+                        activeSnapshotId = s.currentSnapshotId,
+                        activeFiles = s.files.totalObservedDataFiles,
+                        activeBytes = s.files.totalObservedDataBytes,
+                        healthScore = h.healthScore,
+                        isScrubbing = uiState.isScrubbing,
+                    )
+                    overviewArea.text = formatOverviewText(bundle, uiState)
+                    overviewArea.caretPosition = 0
+                    updateSkewTable(skewTableModel, bundle)
+                    dataSkippingPanel.updateContext(bundle, isPro)
+                    lineageDiffPanel.updateContext(bundle, uiState.timelineSnapshots, isPro)
+                    maintenanceSqlPanel.updateContext(bundle, isPro)
+                    cards.show(bodyPanel, "READY")
+                }
+            }
+        }
+
+        val content = ContentFactory.getInstance().createContent(root, "", false)
+        Disposer.register(content, scrubBar)
+        Disposer.register(content, Disposable { unsubscribe() })
+        toolWindow.contentManager.addContent(content)
+    }
+
+    private fun updateSkewTable(model: DefaultTableModel, bundle: LakehouseInspectionBundle) {
+        model.rowCount = 0
+        for (entry in bundle.healthReport.partitionSkewTopN) {
+            model.addRow(
+                arrayOf<Any>(
+                    entry.partitionDisplay,
+                    entry.specId,
+                    entry.fileCount,
+                    LakehouseUiPalette.formatBytes(entry.totalBytes),
+                    entry.smallFileCount,
+                    entry.deleteCount,
+                    String.format(Locale.US, "%.2fx", entry.skewRatio),
+                ),
+            )
+        }
+    }
+
+    private fun formatOverviewText(bundle: LakehouseInspectionBundle, uiState: InspectionUiState.Ready): String {
+        val s = bundle.state
+        val h = bundle.healthReport
+        return buildString {
+            appendLine("Table: ${s.tableId} [${s.format}]")
+            appendLine("Root: ${s.rootLocation}")
+            appendLine("Resolved via: ${s.resolutionMethod} (heuristic=${s.isHeuristicResolution})")
+            appendLine("Metadata path: ${s.resolvedMetadataPath}")
+            appendLine("Active Snapshot/Version: ${s.currentSnapshotId} (${uiState.timelineSnapshots.size} total snapshot(s))")
+            appendLine("Schemas: ${s.schemas.size} | Refs: ${s.refs.size}")
+            appendLine("Data Files: ${s.files.totalObservedDataFiles} | Bytes: ${LakehouseUiPalette.formatBytes(s.files.totalObservedDataBytes)} (${s.files.totalObservedDataBytes} B) | Records: ${s.files.knownRecordsOrNull?.toString() ?: "n/a (row counts not available in metadata)"}")
+            appendLine("Health Score: ${h.healthScore}/100 (${h.formatAwareMode}) | Small File Ratio: ${String.format(Locale.US, "%.1f%%", h.smallFileRatio * 100.0)}")
+            h.scaleNote?.let { appendLine("Scale Note: $it") }
+            if (uiState.license.isProActive) {
+                val totalUsd = h.costEstimate.monthlyExtraS3GetUsd + h.costEstimate.monthlyExtraScanUsd
+                appendLine(
+                    String.format(
+                        Locale.US,
+                        "FinOps Estimated Monthly Waste: \$%.2f/mo (S3 GET: \$%.2f, Scan: \$%.2f)",
+                        totalUsd,
+                        h.costEstimate.monthlyExtraS3GetUsd,
+                        h.costEstimate.monthlyExtraScanUsd,
+                    ),
+                )
+            } else {
+                appendLine("FinOps Monthly Dollar Estimate: Locked in Free tier (Pro feature)")
+            }
+            appendLine(if (uiState.license.isFreeEdition) "Edition: ${uiState.license.detail}" else "License: ${uiState.license.detail}")
+            if (s.warnings.isNotEmpty()) {
+                appendLine("Warnings:")
+                s.warnings.forEach { appendLine("  - $it") }
+            }
+            if (h.findings.isNotEmpty()) {
+                appendLine("Findings:")
+                h.findings.forEach { appendLine("  - [${it.severity}] ${it.title} (${it.metricValue}): ${it.detail}") }
+            }
+        }
+    }
+}
