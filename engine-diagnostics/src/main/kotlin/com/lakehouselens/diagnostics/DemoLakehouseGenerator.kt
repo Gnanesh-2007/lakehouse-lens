@@ -23,7 +23,7 @@ object DemoLakehouseGenerator {
 
     private const val MB = 1024L * 1024L
     private const val KB = 1024L
-    private const val BASE_TIMESTAMP_MS = 1_762_000_000_000L // Nov 2025/2026 epoch baseline
+    private const val BASE_TIMESTAMP_MS = 1_793_491_200_000L // 2026-11-01T00:00:00Z, so commit times line up with the event_date partitions
     private val mapper = ObjectMapper()
 
     private data class TrackedFile(

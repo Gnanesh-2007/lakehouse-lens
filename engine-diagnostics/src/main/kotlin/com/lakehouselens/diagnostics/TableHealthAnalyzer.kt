@@ -314,18 +314,16 @@ object TableHealthAnalyzer {
             findings += HealthFinding(
                 severity = FindingSeverity.WARNING,
                 code = "MODERATE_SMALL_FILES",
-                title = "Small-file fragmentation, low impact ($pctCompactableSmall% of files, ${formatBytes(compactableSmallBytes)} total)",
-                detail = "${compactableTinyFiles + compactableSmallFiles} of $totalDataFiles data files are below 16 MB inside multi-file partitions, " +
-                    "but together they hold only ${formatBytes(compactableSmallBytes)} (${String.format("%.2f", smallBytesShare * 100.0)}% of ${formatBytes(totalDataBytes)}). " +
-                    "Compaction is worthwhile but not urgent.",
+                title = "Small files, low impact (${compactableTinyFiles + compactableSmallFiles} files, ${formatBytes(compactableSmallBytes)})",
+                detail = "Only ${String.format("%.2f", smallBytesShare * 100.0)}% of the table's bytes; compaction is not urgent.",
                 metricValue = "$pctCompactableSmall%",
             )
         } else if (compactableSmallRatio > 0.5 || compactableTinyRatio >= 0.35) {
             findings += HealthFinding(
                 severity = FindingSeverity.CRITICAL,
                 code = "SMALL_FILE_BLOAT",
-                title = "Severe small-file bloat ($pctCompactableSmall% compactable under 16 MB)",
-                detail = "$compactableTinyFiles files are < 1 MB and $compactableSmallFiles files are 1-16 MB inside multi-file partitions out of $totalDataFiles total data files. Compaction is strongly recommended.",
+                title = "Severe small-file bloat ($pctCompactableSmall% of files under 16 MB)",
+                detail = "$compactableTinyFiles files < 1 MB, $compactableSmallFiles files 1-16 MB, of $totalDataFiles. Compact soon.",
                 metricValue = "$pctCompactableSmall%",
             )
         } else if (compactableSmallRatio >= 0.2) {

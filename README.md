@@ -17,12 +17,12 @@ Lakehouse Lens never downloads your Parquet row data. It reads **only table meta
 ## Key Features
 
 - **Time-Scrub File-Layout Heatmap:** Scrub across historical snapshots/versions to watch small-file storms grow and compact into healthy blocks, with delete-file & Deletion Vector overlays and automatic partition-by-bucket density rendering for huge tables (`> 5,000` files).
-- **Calibrated Health & FinOps Profiler:** Scores layout health (`0–100`) across small-file bloat, delete-file / DV amplification, partition skew (Liquid Clustering & Z-Order aware; suppresses false alarms on small dev tables), and snapshot bloat (`> 100` snapshots), alongside transparent lower-bound monthly S3 `GET` and scan cost estimates.
-- **Offline SQL `WHERE` Data-Skipping Simulator:** Test SQL predicates (`=`, `!=`, `<`, `<=`, `>`, `>=`, `IN`, `NOT IN`, `IS NULL`, `AND`/`OR`/`NOT`) against Iceberg manifests and Delta partition/`add.stats` bounds to see exact files and bytes scanned vs. pruned.
+- **Health & FinOps Profiler:** Scores layout health (`0–100`) across small-file bloat, delete-file / DV amplification, partition skew (Liquid Clustering & Z-Order aware; suppresses false alarms on small dev tables), and snapshot bloat (`> 100` snapshots), alongside transparent lower-bound monthly S3 `GET` and scan cost estimates.
+- **Offline SQL `WHERE` Data-Skipping Simulator:** Test SQL predicates (`=`, `!=`, `<`, `<=`, `>`, `>=`, `IN`, `NOT IN`, `IS NULL`, `AND`/`OR`/`NOT`) against Iceberg manifests and Delta partition/`add.stats` bounds to preview which files and bytes would be scanned vs. pruned, based on those bounds.
 - **Snapshot Lineage & Field-ID Schema Diff:** Explore full commit history, Iceberg branches/tags, physical-to-logical column mappings, schema renames via Field IDs, type widening, nullability changes, and file/byte deltas between snapshots.
 - **Safe Maintenance SQL Generator:** Copy diagnosis-parameterized maintenance commands for **Spark SQL**, **Trino**, and **DuckDB** (`rewrite_data_files`, `OPTIMIZE`, `expire_snapshots`, `VACUUM`), with dry-run inspection queries and safe `168`-hour retention defaults.
 - **Direct Local & Cloud Storage:** Connects to local folders, **AWS S3** (Default Credential Chain, AWS SSO/AssumeRole Profiles, Static Keys, Anonymous), **Cloudflare R2**, **SeaweedFS**, **Ceph**, and **MinIO** via HTTP byte-range reads and JetBrains OS `PasswordSafe` credential storage.
-- **1-Click Demo Lakehouse:** Generates a spec-valid 10-version Delta table (`ecommerce_orders`, ~80 KB metadata) locally in `< 50 ms` showing a healthy start, streaming + DV storm, compaction recovery, and fresh drift.
+- **1-Click Demo Lakehouse:** Generates a spec-valid 10-version Delta table (`ecommerce_orders`, ~80 KB metadata) locally in well under a second, showing a healthy start, streaming + DV storm, compaction recovery, and fresh drift.
 
 ---
 

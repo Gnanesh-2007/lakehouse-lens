@@ -144,7 +144,7 @@ class TimeScrubControlsBar(
             val node = ordered[idx]
             val scrubTag = if (isScrubbing) " · loading..." else ""
             statusLabel.text =
-                "Snapshot ${idx + 1}/${ordered.size} (v${node.id} ${node.operation}) · " +
+                "v${node.id} ${node.operation} (snapshot ${idx + 1} of ${ordered.size}) · " +
                 "$activeFiles files · ${LakehouseUiPalette.formatBytes(activeBytes)} · Health $healthScore/100$scrubTag"
         } else {
             statusLabel.text = "$activeFiles files · ${LakehouseUiPalette.formatBytes(activeBytes)} · Health $healthScore/100"
@@ -191,7 +191,7 @@ class TimeScrubControlsBar(
     private fun previewStatus(idx: Int, isScrubbing: Boolean) {
         val node = snapshots.getOrNull(idx) ?: return
         val tag = if (isScrubbing) " · scrubbing..." else ""
-        statusLabel.text = "Snapshot ${idx + 1}/${snapshots.size} (v${node.id} ${node.operation})$tag"
+        statusLabel.text = "v${node.id} ${node.operation} (snapshot ${idx + 1} of ${snapshots.size})$tag"
     }
 
     private fun updateButtonsEnabled() {

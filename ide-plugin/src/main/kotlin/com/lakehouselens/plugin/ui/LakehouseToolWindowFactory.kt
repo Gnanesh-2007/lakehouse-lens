@@ -60,9 +60,6 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
 
         // Top toolbar
         val headerLeft = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), JBUI.scale(2)))
-        val titleLabel = JBLabel("Lakehouse Lens").apply {
-            font = font.deriveFont(Font.BOLD, JBUI.scale(14).toFloat())
-        }
         val tierBadge = JBLabel(
             when {
                 initialLicense.isProActive && initialLicense.isEvaluation -> "[PRO TRIAL]"
@@ -102,7 +99,6 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
             font = font.deriveFont(Font.PLAIN, JBUI.scale(12).toFloat())
             LakehouseUiPalette.disableHtml(this)
         }
-        headerLeft.add(titleLabel)
         headerLeft.add(tierBadge)
         headerLeft.add(openLocalButton)
         headerLeft.add(connectRemoteButton)
@@ -124,7 +120,7 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
                 font = font.deriveFont(Font.BOLD, JBUI.scale(15).toFloat())
                 alignmentX = Component.LEFT_ALIGNMENT
             }
-            val sub = JBLabel("Load the built-in 10-version Delta Lake demo to watch small files & deletion vectors compact across snapshots, or open any local table folder.").apply {
+            val sub = JBLabel("Load the built-in 10-version Delta Lake demo to watch small files & deletion vectors compact across snapshots, or use the toolbar above to open a local table or connect to S3 / R2.").apply {
                 foreground = LakehouseUiPalette.TEXT_MUTED
                 border = JBUI.Borders.empty(6, 0, 14, 0)
                 alignmentX = Component.LEFT_ALIGNMENT
@@ -136,16 +132,6 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
                     JButton("Load Demo Lakehouse (10 Snapshots)").apply {
                         font = font.deriveFont(Font.BOLD)
                         addActionListener { service.loadDemoLakehouse() }
-                    },
-                )
-                add(
-                    JButton("Open Local Table...").apply {
-                        addActionListener { openLocalButton.doClick() }
-                    },
-                )
-                add(
-                    JButton("Connect Remote (S3 / R2)...").apply {
-                        addActionListener { connectRemoteButton.doClick() }
                     },
                 )
             }
