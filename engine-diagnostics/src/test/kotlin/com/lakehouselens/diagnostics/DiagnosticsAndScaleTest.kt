@@ -76,13 +76,17 @@ class DiagnosticsAndScaleTest {
         }
     }
 
-    private fun deltaStateFor(files: com.lakehouselens.model.FileColumnarStore, deletionVectors: Long) = TableSnapshotState(
+    private fun deltaStateFor(
+        files: com.lakehouselens.model.FileColumnarStore,
+        deletionVectors: Long,
+        healthMode: TableHealthMode = TableHealthMode.PARTITIONED,
+    ) = TableSnapshotState(
         tableId = "analytics.orders",
         format = TableFormat.DELTA,
         rootLocation = "s3://bucket/orders",
         resolvedMetadataPath = "_delta_log/00000000000000000010.json",
         resolutionMethod = ResolutionMethod.DELTA_LOG_REPLAY,
-        healthMode = TableHealthMode.PARTITIONED,
+        healthMode = healthMode,
         currentSnapshotId = 10L,
         snapshots = (0L..10L).map {
             SnapshotNode(id = it, parentId = (it - 1).takeIf { p -> p >= 0 }, timestampMs = 1_700_000_000_000L + it * 1000, operation = "WRITE", schemaId = 0)
@@ -92,6 +96,47 @@ class DiagnosticsAndScaleTest {
         files = files,
         deleteSummary = DeleteOverheadSummary(0, 0, deletionVectors, 120, deletionVectors, false, "$deletionVectors deletion vectors"),
     )
+
+    @Test
+    fun `z-ordered table with more partitions than the display list still gets a partition scoped OPTIMIZE`() {
+        val b = FileColumnarStoreBuilder()
+        // 12 partitions (more than the top-10 list): healthy 200 MB files everywhere except 11-12.
+        for (d in 1..11) {
+            val part = "event_date=2026-11-${d.toString().padStart(2, '0')}"
+            repeat(3) { i -> b.append("$part/big-$i.parquet", 200L * 1024L * 1024L, 1_000_000L, 0, part) }
+        }
+        repeat(32) { i -> b.append("event_date=2026-11-12/s-$i.parquet", 350_000L, 500L, 0, "event_date=2026-11-12") }
+        val state = deltaStateFor(b.build(), deletionVectors = 0, healthMode = TableHealthMode.Z_ORDERED)
+        val health = TableHealthAnalyzer.analyze(state)
+
+        assertEquals(12, health.partitionCount)
+        assertEquals(TableHealthAnalyzer.DEFAULT_TOP_SKEW_LIMIT, health.partitionSkewTopN.size)
+        assertTrue(health.findings.none { it.code == "PARTITION_SKEW" }, "Skew is not judged for Z-ordered layouts")
+
+        // Only one of the 12 partitions holds small files, so the command is scoped to it even though
+        // the displayed top-10 list does not cover every partition.
+        val optimize = MaintenanceSqlGenerator.generate(state, health, "analytics.orders", SqlEngineTarget.SPARK_SQL)
+            .single { it.sql.startsWith("OPTIMIZE") }
+        assertEquals("OPTIMIZE analytics.orders WHERE event_date = '2026-11-12';", optimize.sql)
+    }
+
+    @Test
+    fun `z-ordered table with all partitions listed gets a partition scoped OPTIMIZE`() {
+        val b = FileColumnarStoreBuilder()
+        for (d in 1..5) {
+            val part = "event_date=2026-11-0$d"
+            repeat(3) { i -> b.append("$part/big-$i.parquet", 200L * 1024L * 1024L, 1_000_000L, 0, part) }
+        }
+        repeat(32) { i -> b.append("event_date=2026-11-06/s-$i.parquet", 350_000L, 500L, 0, "event_date=2026-11-06") }
+        val state = deltaStateFor(b.build(), deletionVectors = 0, healthMode = TableHealthMode.Z_ORDERED)
+        val health = TableHealthAnalyzer.analyze(state)
+        assertEquals(6, health.partitionCount)
+
+        val optimize = MaintenanceSqlGenerator.generate(state, health, "analytics.orders", SqlEngineTarget.SPARK_SQL)
+            .single { it.sql.startsWith("OPTIMIZE") }
+        assertEquals("OPTIMIZE analytics.orders WHERE event_date = '2026-11-06';", optimize.sql)
+        assertTrue(optimize.warnings.any { it.contains("32 small files") && it.contains("in 1 partition(s)") }, optimize.warnings.toString())
+    }
 
     @Test
     fun `delta maintenance sql targets every affected partition and its notes match the scope`() {
@@ -131,7 +176,7 @@ class DiagnosticsAndScaleTest {
     @Test
     fun `delta maintenance sql falls back to the whole table when partitions are truncated`() {
         val b = FileColumnarStoreBuilder()
-        // 12 partitions with small files: more than the top-N list can show, so no faithful WHERE exists.
+        // 12 partitions all holding small files: more than the 5 a WHERE clause will list, so the whole table is targeted.
         for (d in 1..12) {
             val part = "event_date=2026-10-${d.toString().padStart(2, '0')}"
             repeat(4) { i -> b.append("$part/s-$i.parquet", 250_000L, 500L, 0, part) }

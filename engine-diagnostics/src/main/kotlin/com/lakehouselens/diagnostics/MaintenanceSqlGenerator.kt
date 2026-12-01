@@ -320,8 +320,13 @@ object MaintenanceSqlGenerator {
         includeDeletes: Boolean,
     ): CompactionScope {
         val whole = CompactionScope(null, totalSmallFiles, totalDeleteArtifacts, 0, true)
-        val entries = report.partitionSkewTopN
-        if (entries.isEmpty() || entries.size >= TableHealthAnalyzer.DEFAULT_TOP_SKEW_LIMIT) return whole
+        // Prefer the dedicated list of partitions with work; reports that predate it fall back to the top-N list.
+        val knowsPartitions = report.partitionCount >= 0
+        val entries = if (knowsPartitions) report.partitionsNeedingWork else report.partitionSkewTopN
+        if (entries.isEmpty()) return whole
+        // A list at its cap may be missing partitions, so no faithful WHERE exists.
+        val cap = if (knowsPartitions) TableHealthAnalyzer.MAX_WORK_PARTITIONS else TableHealthAnalyzer.DEFAULT_TOP_SKEW_LIMIT
+        if (entries.size >= cap) return whole
 
         val affected = entries
             .filter { (includeSmall && it.smallFileCount > 0L) || (includeDeletes && it.deleteCount > 0L) }

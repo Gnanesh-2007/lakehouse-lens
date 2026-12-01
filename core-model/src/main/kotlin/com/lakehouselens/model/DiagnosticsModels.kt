@@ -104,6 +104,10 @@ data class HealthReport(
     val findings: List<HealthFinding>,
     val isBelowMinimumScale: Boolean = false,
     val scaleNote: String? = null,
+    /** Number of non-empty partitions in the table; -1 when unknown. Lets callers tell if [partitionSkewTopN] was truncated. */
+    val partitionCount: Int = -1,
+    /** Partitions holding small files or delete artifacts, most affected first (capped); independent of the top-N display list. */
+    val partitionsNeedingWork: List<PartitionSkewEntry> = emptyList(),
 )
 
 /** Diff between two snapshots or Delta table versions. */

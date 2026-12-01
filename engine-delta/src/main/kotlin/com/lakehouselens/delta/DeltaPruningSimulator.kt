@@ -76,7 +76,7 @@ object DeltaPruningSimulator {
         val insights = ArrayList<String>()
         if (totalFiles > 0L) {
             val pctFiles = (scannedFiles * 100.0) / totalFiles
-            insights += "Delta offline pruning estimates $scannedFiles of $totalFiles files scanned (${String.format("%.1f%%", pctFiles)})."
+            insights += "Delta offline pruning: $scannedFiles of $totalFiles files would be scanned (${String.format("%.1f%%", pctFiles)})."
         }
         if (!hasStatsOnAnyFile) {
             insights += "No JSON column stats (`add.stats`) were parsed; only partition pruning was applied."

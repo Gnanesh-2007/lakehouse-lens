@@ -20,6 +20,7 @@ import java.awt.event.MouseEvent
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
@@ -316,10 +317,9 @@ class SnapshotLineageDiffPanel(
     fun showDiff(diff: SnapshotDiff) {
         val bytesPrefix = if (diff.bytesDelta >= 0) "+" else "-"
         val bytesText = bytesPrefix + LakehouseUiPalette.formatBytes(kotlin.math.abs(diff.bytesDelta))
-        val recordsText = diff.recordsDelta?.let { rec ->
-            if (rec >= 0) "+$rec" else rec.toString()
-        } ?: "n/a"
-        val delText = if (diff.deleteFilesDelta >= 0) "+${diff.deleteFilesDelta}" else diff.deleteFilesDelta.toString()
+        fun signed(n: Long): String = (if (n >= 0) "+" else "-") + String.format(Locale.US, "%,d", kotlin.math.abs(n))
+        val recordsText = diff.recordsDelta?.let { signed(it) } ?: "n/a"
+        val delText = signed(diff.deleteFilesDelta.toLong())
         diffSummaryLabel.foreground = LakehouseUiPalette.TEXT_PRIMARY
         diffSummaryLabel.text =
             "v${diff.fromSnapshotId} -> v${diff.toSnapshotId} · +${diff.filesAdded} / -${diff.filesRemoved} files · " +

@@ -23,6 +23,9 @@ object TableHealthAnalyzer {
 
     const val SNAPSHOT_BLOAT_THRESHOLD: Int = 100
 
+    /** Cap on [HealthReport.partitionsNeedingWork]; a list this long is treated as possibly incomplete. */
+    const val MAX_WORK_PARTITIONS: Int = 20
+
     /** Default number of partitions kept in [HealthReport.partitionSkewTopN]. */
     const val DEFAULT_TOP_SKEW_LIMIT: Int = 10
 
@@ -75,24 +78,32 @@ object TableHealthAnalyzer {
             1.0
         }
 
-        val partitionSkewTopN = if (isPartitionAware && nonEmptyPartitions.size > 1) {
-            nonEmptyPartitions
-                .map { p ->
-                    PartitionSkewEntry(
-                        specId = p.partition.specId,
-                        partitionDisplay = p.partition.displayValue.ifEmpty { "<unpartitioned>" },
-                        fileCount = p.dataFileCount,
-                        totalBytes = p.dataBytes,
-                        smallFileCount = p.smallDataFileCount,
-                        deleteCount = p.deleteOverlayCount,
-                        skewRatio = p.dataFileCount / max(1.0, avgFilesPerPartition),
-                    )
-                }
-                .sortedWith(compareByDescending<PartitionSkewEntry> { it.fileCount }.thenByDescending { it.smallFileCount })
-                .take(topSkewLimit)
+        // The per-partition breakdown is listed for every layout with several partitions (Z-ordered tables
+        // are usually partitioned too); only the skew penalty and finding are gated on [isPartitionAware].
+        val allPartitionEntries = if (nonEmptyPartitions.size > 1) {
+            nonEmptyPartitions.map { p ->
+                PartitionSkewEntry(
+                    specId = p.partition.specId,
+                    partitionDisplay = p.partition.displayValue.ifEmpty { "<unpartitioned>" },
+                    fileCount = p.dataFileCount,
+                    totalBytes = p.dataBytes,
+                    smallFileCount = p.smallDataFileCount,
+                    deleteCount = p.deleteOverlayCount,
+                    skewRatio = p.dataFileCount / max(1.0, avgFilesPerPartition),
+                )
+            }
         } else {
             emptyList()
         }
+        val partitionSkewTopN = allPartitionEntries
+            .sortedWith(compareByDescending<PartitionSkewEntry> { it.fileCount }.thenByDescending { it.smallFileCount })
+            .take(topSkewLimit)
+        // Partitions that actually hold small files or delete artifacts, independent of the top-N display cap,
+        // so generated maintenance SQL can be scoped faithfully even on tables with many partitions.
+        val partitionsNeedingWork = allPartitionEntries
+            .filter { it.smallFileCount > 0L || it.deleteCount > 0L }
+            .sortedByDescending { it.smallFileCount + it.deleteCount }
+            .take(MAX_WORK_PARTITIONS)
 
         val topSkewed = partitionSkewTopN.firstOrNull()
         val maxSkewRatio = topSkewed?.skewRatio ?: 1.0
@@ -226,6 +237,8 @@ object TableHealthAnalyzer {
             findings = findings,
             isBelowMinimumScale = isBelowMinimumScale,
             scaleNote = scaleNote,
+            partitionCount = nonEmptyPartitions.size,
+            partitionsNeedingWork = partitionsNeedingWork,
         )
     }
 

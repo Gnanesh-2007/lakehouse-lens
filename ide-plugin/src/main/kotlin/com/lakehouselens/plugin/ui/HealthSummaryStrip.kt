@@ -5,6 +5,7 @@ import com.intellij.ui.components.JBPanel
 import com.intellij.util.ui.JBUI
 import com.lakehouselens.model.HealthReport
 import com.lakehouselens.model.SizeBucket
+import com.lakehouselens.model.TableHealthMode
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.FlowLayout
@@ -189,7 +190,8 @@ class HealthSummaryStrip(
         histCountsLabel.text = "<1MB: $tiny · 1-16MB: $small · >=64MB: $good"
 
         val topSkew = report.partitionSkewTopN.firstOrNull()
-        if (topSkew != null && topSkew.skewRatio >= 2.0) {
+        // Skew is only judged for plain partitioned layouts; Z-ordered / clustered tables are adapted for it.
+        if (report.formatAwareMode == TableHealthMode.PARTITIONED && topSkew != null && topSkew.skewRatio >= 2.0) {
             skewLabel.text = "Max skew: ${topSkew.partitionDisplay} (${String.format(Locale.US, "%.1fx", topSkew.skewRatio)})"
             skewLabel.toolTipText = LakehouseUiPalette.plainTooltipHtml(topSkew.partitionDisplay)
         } else {

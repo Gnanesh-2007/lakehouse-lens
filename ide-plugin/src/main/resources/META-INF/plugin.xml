@@ -18,6 +18,7 @@
 
     <change-notes><![CDATA[
     <ul>
+      <li><b>0.1.2:</b> The Overview tab now lists partitions for Z-ordered tables too, and generated <code>OPTIMIZE</code> commands are scoped to the partitions that actually hold small files, even on tables with many partitions. Clearer pruning wording, thousands separators for record counts, and plainer "Resolved via" text.</li>
       <li><b>0.1.1:</b> Small-file findings are only CRITICAL when small files hold a meaningful share of the table's bytes. Generated maintenance SQL now covers every affected partition and matches its notes, with a separate <code>REORG TABLE ... APPLY (PURGE)</code> command for deletion vectors. Clearer snapshot labels, demo dates, and tool window layout.</li>
       <li><b>0.1.0 (Free Edition):</b> Initial public release with full Time-Scrub Heatmap, Offline Data-Skipping Simulator, Snapshot Lineage &amp; Schema Diff, Health &amp; FinOps Profiler, Maintenance SQL Generator, S3/R2/S3-compatible support, and 1-click 10-snapshot Demo Lakehouse.</li>
     </ul>

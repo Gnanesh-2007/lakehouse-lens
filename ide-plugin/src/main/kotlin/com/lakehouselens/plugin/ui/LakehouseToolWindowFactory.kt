@@ -388,11 +388,12 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
         return buildString {
             appendLine("Table: ${s.tableId} [${s.format}]")
             appendLine("Root: ${s.rootLocation}")
-            appendLine("Resolved via: ${s.resolutionMethod} (heuristic=${s.isHeuristicResolution})")
+            val resolvedVia = s.resolutionMethod.name.lowercase(Locale.US).replace('_', ' ')
+            appendLine("Resolved via: $resolvedVia${if (s.isHeuristicResolution) " (best-effort match)" else ""}")
             appendLine("Metadata path: ${s.resolvedMetadataPath}")
             appendLine("Active Snapshot/Version: ${s.currentSnapshotId} (${uiState.timelineSnapshots.size} total snapshot(s))")
             appendLine("Schemas: ${s.schemas.size} | Refs: ${s.refs.size}")
-            appendLine("Data Files: ${s.files.totalObservedDataFiles} | Bytes: ${LakehouseUiPalette.formatBytes(s.files.totalObservedDataBytes)} (${s.files.totalObservedDataBytes} B) | Records: ${s.files.knownRecordsOrNull?.toString() ?: "n/a (row counts not available in metadata)"}")
+            appendLine("Data Files: ${s.files.totalObservedDataFiles} | Bytes: ${LakehouseUiPalette.formatBytes(s.files.totalObservedDataBytes)} (${s.files.totalObservedDataBytes} B) | Records: ${s.files.knownRecordsOrNull?.let { String.format(Locale.US, "%,d", it) } ?: "n/a (row counts not available in metadata)"}")
             appendLine("Health Score: ${h.healthScore}/100 (${h.formatAwareMode}) | Small File Ratio: ${String.format(Locale.US, "%.1f%%", h.smallFileRatio * 100.0)}")
             h.scaleNote?.let { appendLine("Scale Note: $it") }
             if (uiState.license.isProActive) {
