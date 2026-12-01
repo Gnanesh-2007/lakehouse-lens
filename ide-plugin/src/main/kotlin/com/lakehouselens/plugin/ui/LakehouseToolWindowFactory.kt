@@ -5,6 +5,7 @@ import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
@@ -104,6 +105,13 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
         headerLeft.add(connectRemoteButton)
         headerLeft.add(loadDemoButton)
         headerLeft.add(clearCacheButton)
+        val helpButton = JButton("?").apply {
+            toolTipText = "How to use Lakehouse Lens"
+            addActionListener {
+                Messages.showInfoMessage(project, LakehouseHelp.plainText(), "Lakehouse Lens: How to Use")
+            }
+        }
+        headerLeft.add(helpButton)
         headerLeft.add(tableHeaderLabel)
 
         // Card-switched body
@@ -125,7 +133,7 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
                     LakehouseUiPalette.disableHtml(this)
                 }
 
-            val h1 = textLine("Inspect Apache Iceberg & Delta Lake tables — no cluster needed").apply {
+            val h1 = textLine(LakehouseHelp.TITLE).apply {
                 font = font.deriveFont(Font.BOLD, JBUI.scale(15).toFloat())
             }
             val btnRow = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
@@ -140,15 +148,11 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
                 )
             }
             add(h1)
-            add(textLine("See which partitions are full of tiny files, what a compaction would touch, and what changed between versions.", muted = true, topGap = 4))
+            add(textLine(LakehouseHelp.TAGLINE, muted = true, topGap = 4))
             add(textLine("Get started", bold = true, topGap = 14))
-            add(textLine("1.  Click \"Load Demo Lakehouse\" to explore a sample table with 10 versions."))
-            add(textLine("2.  Or click \"Open Local Table...\" and choose a table folder (it holds _delta_log for Delta, or metadata for Iceberg)."))
-            add(textLine("3.  Or click \"Connect Remote...\" for S3, R2, MinIO and other S3-compatible storage."))
+            LakehouseHelp.GET_STARTED.forEach { add(textLine(it)) }
             add(textLine("Reading the heatmap", bold = true, topGap = 14))
-            add(textLine("Each tile is one data file, and each row is a partition. A wall of red tiles means small-file bloat."))
-            add(textLine("Colour shows file size: red < 1 MB, orange 1-16 MB, teal 16-64 MB, green 64-256 MB, blue > 256 MB."))
-            add(textLine("Hatched tiles carry deletion vectors or delete files. Drag the slider or press Play to move through versions."))
+            LakehouseHelp.HEATMAP_GUIDE.forEach { add(textLine(it)) }
             add(btnRow)
         }
 
@@ -300,11 +304,7 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
             addTab("Data-Skipping Simulator", dataSkippingPanel)
             addTab("Lineage & Diff", lineageDiffPanel)
             addTab("Maintenance SQL", maintenanceSqlPanel)
-            setToolTipTextAt(0, "File layout: one tile per data file, coloured by size. Use the slider to move through table versions.")
-            setToolTipTextAt(1, "Table summary, health findings, and a per-partition breakdown.")
-            setToolTipTextAt(2, "Type a SQL WHERE clause to see which files would be scanned vs. skipped, without running a query.")
-            setToolTipTextAt(3, "Version history, schema, and a diff of files, bytes and columns between any two versions.")
-            setToolTipTextAt(4, "Copy-ready OPTIMIZE / VACUUM / rewrite_data_files SQL for the partitions that need it. Nothing is run for you.")
+            LakehouseHelp.TABS.forEachIndexed { index, (_, tip) -> setToolTipTextAt(index, tip) }
         }
 
         bodyPanel.add(welcomePanel, "WELCOME")
