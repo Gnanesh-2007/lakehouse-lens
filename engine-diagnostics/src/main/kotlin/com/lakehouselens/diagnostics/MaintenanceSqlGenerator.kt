@@ -50,9 +50,11 @@ object MaintenanceSqlGenerator {
         engine: SqlEngineTarget,
     ): List<MaintenancePlan> {
         val plans = ArrayList<MaintenancePlan>()
-        val worstPartitionFilter = buildPartitionPredicate(report)
         val tinyOrSmall = (report.histogram[SizeBucket.TINY_LT_1MB] ?: 0L) +
             (report.histogram[SizeBucket.SMALL_1_TO_16MB] ?: 0L)
+        val totalIcebergDeletes = report.deleteOverhead.positionDeleteFiles + report.deleteOverhead.equalityDeleteFiles
+        val scope = scopeFor(report, tinyOrSmall, totalIcebergDeletes, includeSmall = true, includeDeletes = true)
+        val worstPartitionFilter = scope.predicate
 
         val needsCompaction = tinyOrSmall > 0L ||
             report.deleteOverhead.positionDeleteFiles > 0L ||
@@ -82,7 +84,7 @@ object MaintenanceSqlGenerator {
                         """.trimMargin(),
                         isDryRun = false,
                         warnings = listOf(
-                            "Targeting ${tinyOrSmall} small files (< 16 MB) and ${report.deleteOverhead.positionDeleteFiles + report.deleteOverhead.equalityDeleteFiles} delete files.",
+                            "Targeting ${scope.smallFiles} small files (< 16 MB) and ${scope.deleteArtifacts} delete files ${scope.describe()}.",
                             "Generate-only mode: verify maintenance window before running on tables with concurrent streaming writers.",
                         ),
                     )
@@ -98,7 +100,7 @@ object MaintenanceSqlGenerator {
                         title = "Optimize Data Files (Trino)",
                         sql = "ALTER TABLE $tableIdentifier EXECUTE optimize(file_size_threshold => '128MB')$whereClause;",
                         isDryRun = false,
-                        warnings = listOf("Targeting ${tinyOrSmall} small files (< 16 MB). Review concurrency before executing."),
+                        warnings = listOf("Targeting ${scope.smallFiles} small files (< 16 MB) ${scope.describe()}. Review concurrency before executing."),
                     )
                 }
                 SqlEngineTarget.DUCKDB -> {
@@ -195,25 +197,43 @@ object MaintenanceSqlGenerator {
         engine: SqlEngineTarget,
     ): List<MaintenancePlan> {
         val plans = ArrayList<MaintenancePlan>()
-        val worstPartitionFilter = buildPartitionPredicate(report)
         val tinyOrSmall = (report.histogram[SizeBucket.TINY_LT_1MB] ?: 0L) +
             (report.histogram[SizeBucket.SMALL_1_TO_16MB] ?: 0L)
+        val totalDvs = report.deleteOverhead.deletionVectorCount
+        val compactScope = scopeFor(report, tinyOrSmall, totalDvs, includeSmall = true, includeDeletes = false)
+        val purgeScope = scopeFor(report, tinyOrSmall, totalDvs, includeSmall = false, includeDeletes = true)
 
         when (engine) {
             SqlEngineTarget.SPARK_SQL -> {
-                if (tinyOrSmall > 0L || report.deleteOverhead.deletionVectorCount > 0L) {
-                    val whereClause = if (worstPartitionFilter != null) {
-                        " WHERE $worstPartitionFilter"
+                if (tinyOrSmall > 0L) {
+                    val whereClause = compactScope.predicate?.let { " WHERE $it" } ?: ""
+                    val dvNote = if (totalDvs > 0L) {
+                        listOf("OPTIMIZE only rewrites a file's deletion vector when enough of its rows are deleted (docs cite about 5%); use the REORG ... APPLY (PURGE) command below to purge all of them.")
                     } else {
-                        ""
+                        emptyList()
                     }
                     plans += MaintenancePlan(
                         engine = SqlEngineTarget.SPARK_SQL,
-                        title = "Compact Small Files / Apply Deletion Vectors (Spark SQL)",
+                        title = "Compact Small Files (Spark SQL)",
                         sql = "OPTIMIZE $tableIdentifier$whereClause;",
                         isDryRun = false,
                         warnings = listOf(
-                            "Targeting ${tinyOrSmall} small files (< 16 MB) and ${report.deleteOverhead.deletionVectorCount} deletion vectors.",
+                            "Targeting ${compactScope.smallFiles} small files (< 16 MB) ${compactScope.describe()}.",
+                            "Generate-only command: verify active streaming writers will not experience concurrent modification conflicts.",
+                        ) + dvNote,
+                    )
+                }
+
+                if (totalDvs > 0L) {
+                    val whereClause = purgeScope.predicate?.let { " WHERE $it" } ?: ""
+                    plans += MaintenancePlan(
+                        engine = SqlEngineTarget.SPARK_SQL,
+                        title = "Purge Deletion Vectors (Spark SQL)",
+                        sql = "REORG TABLE $tableIdentifier$whereClause APPLY (PURGE);",
+                        isDryRun = false,
+                        warnings = listOf(
+                            "Rewrites every data file that carries a deletion vector (${purgeScope.deleteArtifacts} deletion vector(s) ${purgeScope.describe()}) so deleted rows are physically removed.",
+                            "Creates a new table version; the old files stay on storage until VACUUM removes them, so run VACUUM afterwards (retention >= 168 hours).",
                             "Generate-only command: verify active streaming writers will not experience concurrent modification conflicts.",
                         ),
                     )
@@ -274,9 +294,52 @@ object MaintenanceSqlGenerator {
         return plans
     }
 
-    private fun buildPartitionPredicate(report: HealthReport): String? {
-        val top = report.partitionSkewTopN.firstOrNull() ?: return null
-        val display = top.partitionDisplay
+    /** What a generated maintenance command will touch, so the SQL and its notes always agree. */
+    private data class CompactionScope(
+        val predicate: String?,
+        val smallFiles: Long,
+        val deleteArtifacts: Long,
+        val partitions: Int,
+        val wholeTable: Boolean,
+    ) {
+        fun describe(): String = if (wholeTable) "across the whole table" else "in $partitions partition(s)"
+    }
+
+    private const val MAX_SCOPED_PARTITIONS = 5
+
+    /**
+     * Restricts a command to the partitions that actually hold the work, or to the whole table when
+     * that cannot be done faithfully: unpartitioned table, a partition list truncated by the top-N
+     * cap, more than [MAX_SCOPED_PARTITIONS] affected partitions, or a partition value we cannot express.
+     */
+    private fun scopeFor(
+        report: HealthReport,
+        totalSmallFiles: Long,
+        totalDeleteArtifacts: Long,
+        includeSmall: Boolean,
+        includeDeletes: Boolean,
+    ): CompactionScope {
+        val whole = CompactionScope(null, totalSmallFiles, totalDeleteArtifacts, 0, true)
+        val entries = report.partitionSkewTopN
+        if (entries.isEmpty() || entries.size >= TableHealthAnalyzer.DEFAULT_TOP_SKEW_LIMIT) return whole
+
+        val affected = entries
+            .filter { (includeSmall && it.smallFileCount > 0L) || (includeDeletes && it.deleteCount > 0L) }
+            .sortedByDescending { (if (includeSmall) it.smallFileCount else 0L) + (if (includeDeletes) it.deleteCount else 0L) }
+        if (affected.isEmpty() || affected.size > MAX_SCOPED_PARTITIONS) return whole
+
+        val predicates = affected.map { predicateFor(it.partitionDisplay) ?: return whole }
+        val predicate = if (predicates.size == 1) predicates[0] else predicates.joinToString(" OR ") { "($it)" }
+        return CompactionScope(
+            predicate = predicate,
+            smallFiles = affected.sumOf { it.smallFileCount },
+            deleteArtifacts = affected.sumOf { it.deleteCount },
+            partitions = affected.size,
+            wholeTable = false,
+        )
+    }
+
+    private fun predicateFor(display: String): String? {
         if (display.isBlank() || display == "<unpartitioned>") return null
         // Parse standard "col=val, col2=val2" or "col=val/col2=val2" into SQL equality filter
         val parts = display.split(',', '/')

@@ -76,6 +76,75 @@ class DiagnosticsAndScaleTest {
         }
     }
 
+    private fun deltaStateFor(files: com.lakehouselens.model.FileColumnarStore, deletionVectors: Long) = TableSnapshotState(
+        tableId = "analytics.orders",
+        format = TableFormat.DELTA,
+        rootLocation = "s3://bucket/orders",
+        resolvedMetadataPath = "_delta_log/00000000000000000010.json",
+        resolutionMethod = ResolutionMethod.DELTA_LOG_REPLAY,
+        healthMode = TableHealthMode.PARTITIONED,
+        currentSnapshotId = 10L,
+        snapshots = (0L..10L).map {
+            SnapshotNode(id = it, parentId = (it - 1).takeIf { p -> p >= 0 }, timestampMs = 1_700_000_000_000L + it * 1000, operation = "WRITE", schemaId = 0)
+        },
+        refs = emptyList(),
+        schemas = listOf(SchemaVersion(0, listOf(SchemaField(1, "id", "id", "long", false)))),
+        files = files,
+        deleteSummary = DeleteOverheadSummary(0, 0, deletionVectors, 120, deletionVectors, false, "$deletionVectors deletion vectors"),
+    )
+
+    @Test
+    fun `delta maintenance sql targets every affected partition and its notes match the scope`() {
+        val b = FileColumnarStoreBuilder()
+        // 11-01: 10 small files, 2 of them carry a deletion vector
+        repeat(10) { i ->
+            b.append("event_date=2026-11-01/s-$i.parquet", 250_000L, 500L, 0, "event_date=2026-11-01", deleteOverlayCount = if (i < 2) 1 else 0, hasDeletionVector = i < 2)
+        }
+        // 11-02: 8 small files
+        repeat(8) { i -> b.append("event_date=2026-11-02/s-$i.parquet", 250_000L, 500L, 0, "event_date=2026-11-02") }
+        // 11-03..11-05: healthy 200 MB files; 11-05 has one deletion vector
+        for (d in 3..5) {
+            repeat(3) { i ->
+                b.append(
+                    "event_date=2026-11-0$d/big-$i.parquet", 200L * 1024L * 1024L, 1_000_000L, 0, "event_date=2026-11-0$d",
+                    deleteOverlayCount = if (d == 5 && i == 0) 1 else 0, hasDeletionVector = d == 5 && i == 0,
+                )
+            }
+        }
+        val state = deltaStateFor(b.build(), deletionVectors = 3)
+        val health = TableHealthAnalyzer.analyze(state)
+        val plans = MaintenanceSqlGenerator.generate(state, health, "analytics.orders", SqlEngineTarget.SPARK_SQL)
+
+        val optimize = plans.single { it.sql.startsWith("OPTIMIZE") }
+        assertTrue(optimize.sql.contains("event_date = '2026-11-01'") && optimize.sql.contains("event_date = '2026-11-02'"), optimize.sql)
+        assertFalse(optimize.sql.contains("2026-11-05"), optimize.sql)
+        assertFalse(optimize.title.contains("Deletion Vector", ignoreCase = true), optimize.title)
+        assertTrue(optimize.warnings.any { it.contains("18 small files") && it.contains("in 2 partition(s)") }, optimize.warnings.toString())
+
+        val reorg = plans.single { it.sql.startsWith("REORG TABLE") }
+        assertTrue(reorg.sql.endsWith("APPLY (PURGE);"), reorg.sql)
+        assertTrue(reorg.sql.contains("2026-11-01") && reorg.sql.contains("2026-11-05"), reorg.sql)
+        assertFalse(reorg.sql.contains("2026-11-02"), reorg.sql)
+        assertTrue(reorg.warnings.any { it.contains("3 deletion vector(s)") && it.contains("in 2 partition(s)") }, reorg.warnings.toString())
+    }
+
+    @Test
+    fun `delta maintenance sql falls back to the whole table when partitions are truncated`() {
+        val b = FileColumnarStoreBuilder()
+        // 12 partitions with small files: more than the top-N list can show, so no faithful WHERE exists.
+        for (d in 1..12) {
+            val part = "event_date=2026-10-${d.toString().padStart(2, '0')}"
+            repeat(4) { i -> b.append("$part/s-$i.parquet", 250_000L, 500L, 0, part) }
+        }
+        val state = deltaStateFor(b.build(), deletionVectors = 0)
+        val health = TableHealthAnalyzer.analyze(state)
+        val optimize = MaintenanceSqlGenerator.generate(state, health, "analytics.orders", SqlEngineTarget.SPARK_SQL)
+            .single { it.sql.startsWith("OPTIMIZE") }
+
+        assertEquals("OPTIMIZE analytics.orders;", optimize.sql)
+        assertTrue(optimize.warnings.any { it.contains("48 small files") && it.contains("across the whole table") }, optimize.warnings.toString())
+    }
+
     @Test
     fun `snapshot diff engine detects schema renames by field id and exact file deltas`() {
         val fromBuilder = FileColumnarStoreBuilder()
