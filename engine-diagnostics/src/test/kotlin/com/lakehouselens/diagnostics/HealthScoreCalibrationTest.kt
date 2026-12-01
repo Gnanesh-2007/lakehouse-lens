@@ -223,6 +223,24 @@ class HealthScoreCalibrationTest {
     }
 
     @Test
+    fun `many small files holding almost no bytes are a warning, not critical`() {
+        // Mirrors the demo table's latest snapshot: 32 tiny files (~11 MB) next to 54 large files (~8.6 GB).
+        val builder = FileColumnarStoreBuilder()
+        repeat(32) { i ->
+            builder.append("event_date=2026-11-12/tiny-$i.parquet", 365L * 1024L, 500L, 0, "event_date=2026-11-12")
+        }
+        repeat(54) { i ->
+            builder.append("event_date=2026-11-${(i % 9) + 1}/big-$i.parquet", 160L * 1024L * 1024L, 1_000_000L, 0, "event_date=2026-11-${(i % 9) + 1}")
+        }
+        val report = TableHealthAnalyzer.analyze(buildState(builder.build()))
+
+        assertTrue(report.findings.none { it.severity == FindingSeverity.CRITICAL }, "Expected no CRITICAL, got ${report.findings}")
+        assertEquals("MODERATE_SMALL_FILES", report.topFinding?.code)
+        assertEquals(FindingSeverity.WARNING, report.topFinding?.severity)
+        assertTrue(report.topFinding!!.title.contains("low impact"), report.topFinding!!.title)
+    }
+
+    @Test
     fun `real-engine healthy daily table and small-file storm table separate cleanly`() {
         val inspector = LakehouseInspector()
         val realRoot = fixtureRoot()

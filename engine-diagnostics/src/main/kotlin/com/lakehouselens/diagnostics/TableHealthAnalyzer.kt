@@ -23,10 +23,26 @@ object TableHealthAnalyzer {
 
     const val SNAPSHOT_BLOAT_THRESHOLD: Int = 100
 
+    /** Default number of partitions kept in [HealthReport.partitionSkewTopN]. */
+    const val DEFAULT_TOP_SKEW_LIMIT: Int = 10
+
+    /**
+     * Small-file findings are only CRITICAL when files under 16 MB hold at least this share of the
+     * table's bytes. A high file-count share that holds almost no data is reported as a warning.
+     */
+    const val CRITICAL_MIN_SMALL_BYTES_SHARE: Double = 0.05
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1L shl 30 -> String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+        bytes >= 1L shl 20 -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1L shl 10 -> String.format("%.0f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
     fun analyze(
         state: TableSnapshotState,
         costConfig: CostEstimateConfig = CostEstimateConfig(),
-        topSkewLimit: Int = 10,
+        topSkewLimit: Int = DEFAULT_TOP_SKEW_LIMIT,
         calibration: HealthCalibrationConfig = HealthCalibrationConfig(),
     ): HealthReport {
         val files = state.files
@@ -84,20 +100,23 @@ object TableHealthAnalyzer {
         val deleteSummary = state.deleteSummary
 
         // For partitioned tables with >1 partition, only partitions holding >1 file can actually be compacted
-        val (compactableTinyFiles, compactableSmallFiles) =
-            if (isPartitionAware && nonEmptyPartitions.size > 1) {
-                var t = 0L
-                var s = 0L
-                for (p in nonEmptyPartitions) {
-                    if (p.dataFileCount > 1L) {
-                        t += p.bucketCounts[SizeBucket.TINY_LT_1MB.ordinal]
-                        s += p.bucketCounts[SizeBucket.SMALL_1_TO_16MB.ordinal]
-                    }
+        var compactableTinyFiles = tinyFiles
+        var compactableSmallFiles = smallFiles
+        var compactableSmallBytes = agg.bucketBytes[SizeBucket.TINY_LT_1MB.ordinal] +
+            agg.bucketBytes[SizeBucket.SMALL_1_TO_16MB.ordinal]
+        if (isPartitionAware && nonEmptyPartitions.size > 1) {
+            compactableTinyFiles = 0L
+            compactableSmallFiles = 0L
+            compactableSmallBytes = 0L
+            for (p in nonEmptyPartitions) {
+                if (p.dataFileCount > 1L) {
+                    compactableTinyFiles += p.bucketCounts[SizeBucket.TINY_LT_1MB.ordinal]
+                    compactableSmallFiles += p.bucketCounts[SizeBucket.SMALL_1_TO_16MB.ordinal]
+                    compactableSmallBytes += p.bucketBytes[SizeBucket.TINY_LT_1MB.ordinal] +
+                        p.bucketBytes[SizeBucket.SMALL_1_TO_16MB.ordinal]
                 }
-                t to s
-            } else {
-                tinyFiles to smallFiles
             }
+        }
 
         val smallFileScaleFactor = when {
             isBelowMinimumScale -> 0.0
@@ -177,6 +196,8 @@ object TableHealthAnalyzer {
             totalDataFiles = totalDataFiles,
             compactableTinyFiles = compactableTinyFiles,
             compactableSmallFiles = compactableSmallFiles,
+            compactableSmallBytes = compactableSmallBytes,
+            totalDataBytes = totalDataBytes,
             compactableTinyRatio = compactableTinyRatio,
             compactableSmallRatio = compactableSmallRatio,
             isBelowMinimumScale = isBelowMinimumScale,
@@ -261,6 +282,8 @@ object TableHealthAnalyzer {
         totalDataFiles: Long,
         compactableTinyFiles: Long,
         compactableSmallFiles: Long,
+        compactableSmallBytes: Long,
+        totalDataBytes: Long,
         compactableTinyRatio: Double,
         compactableSmallRatio: Double,
         isBelowMinimumScale: Boolean,
@@ -275,6 +298,8 @@ object TableHealthAnalyzer {
     ): List<HealthFinding> {
         val findings = ArrayList<HealthFinding>()
         val pctCompactableSmall = (compactableSmallRatio * 100.0).roundToInt()
+        val smallBytesShare = if (totalDataBytes > 0L) compactableSmallBytes.toDouble() / totalDataBytes else 0.0
+        val hasMaterialSmallFileBytes = smallBytesShare >= CRITICAL_MIN_SMALL_BYTES_SHARE
 
         if (isBelowMinimumScale) {
             findings += HealthFinding(
@@ -283,6 +308,17 @@ object TableHealthAnalyzer {
                 title = "Small / dev-scale table ($totalDataFiles file(s))",
                 detail = scaleNote ?: "Below minimum file threshold for small-file compaction alarms.",
                 metricValue = "$totalDataFiles files",
+            )
+        } else if ((compactableSmallRatio > 0.5 || compactableTinyRatio >= 0.35) && !hasMaterialSmallFileBytes) {
+            // Many small files by count, but they hold almost none of the table's bytes: real, but low impact.
+            findings += HealthFinding(
+                severity = FindingSeverity.WARNING,
+                code = "MODERATE_SMALL_FILES",
+                title = "Small-file fragmentation, low impact ($pctCompactableSmall% of files, ${formatBytes(compactableSmallBytes)} total)",
+                detail = "${compactableTinyFiles + compactableSmallFiles} of $totalDataFiles data files are below 16 MB inside multi-file partitions, " +
+                    "but together they hold only ${formatBytes(compactableSmallBytes)} (${String.format("%.2f", smallBytesShare * 100.0)}% of ${formatBytes(totalDataBytes)}). " +
+                    "Compaction is worthwhile but not urgent.",
+                metricValue = "$pctCompactableSmall%",
             )
         } else if (compactableSmallRatio > 0.5 || compactableTinyRatio >= 0.35) {
             findings += HealthFinding(
