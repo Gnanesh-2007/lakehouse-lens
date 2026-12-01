@@ -116,18 +116,22 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
             background = LakehouseUiPalette.SURFACE_BG
             border = JBUI.Borders.empty(24)
 
-            val h1 = JBLabel("Inspect Apache Iceberg & Delta Lake Locally — Zero Cluster Required").apply {
+            fun textLine(text: String, bold: Boolean = false, muted: Boolean = false, topGap: Int = 0): JBLabel =
+                JBLabel(text).apply {
+                    if (bold) font = font.deriveFont(Font.BOLD)
+                    if (muted) foreground = LakehouseUiPalette.TEXT_MUTED
+                    border = JBUI.Borders.empty(topGap, 0, 2, 0)
+                    alignmentX = Component.LEFT_ALIGNMENT
+                    LakehouseUiPalette.disableHtml(this)
+                }
+
+            val h1 = textLine("Inspect Apache Iceberg & Delta Lake tables — no cluster needed").apply {
                 font = font.deriveFont(Font.BOLD, JBUI.scale(15).toFloat())
-                alignmentX = Component.LEFT_ALIGNMENT
             }
-            val sub = JBLabel("Load the built-in 10-version Delta Lake demo to watch small files & deletion vectors compact across snapshots, or use the toolbar above to open a local table or connect to S3 / R2.").apply {
-                foreground = LakehouseUiPalette.TEXT_MUTED
-                border = JBUI.Borders.empty(6, 0, 14, 0)
-                alignmentX = Component.LEFT_ALIGNMENT
-            }
-            val btnRow = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(10), 0)).apply {
+            val btnRow = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
                 isOpaque = false
                 alignmentX = Component.LEFT_ALIGNMENT
+                border = JBUI.Borders.emptyTop(14)
                 add(
                     JButton("Load Demo Lakehouse (10 Snapshots)").apply {
                         font = font.deriveFont(Font.BOLD)
@@ -136,7 +140,15 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
                 )
             }
             add(h1)
-            add(sub)
+            add(textLine("See which partitions are full of tiny files, what a compaction would touch, and what changed between versions.", muted = true, topGap = 4))
+            add(textLine("Get started", bold = true, topGap = 14))
+            add(textLine("1.  Click \"Load Demo Lakehouse\" to explore a sample table with 10 versions."))
+            add(textLine("2.  Or click \"Open Local Table...\" and choose a table folder (it holds _delta_log for Delta, or metadata for Iceberg)."))
+            add(textLine("3.  Or click \"Connect Remote...\" for S3, R2, MinIO and other S3-compatible storage."))
+            add(textLine("Reading the heatmap", bold = true, topGap = 14))
+            add(textLine("Each tile is one data file, and each row is a partition. A wall of red tiles means small-file bloat."))
+            add(textLine("Colour shows file size: red < 1 MB, orange 1-16 MB, teal 16-64 MB, green 64-256 MB, blue > 256 MB."))
+            add(textLine("Hatched tiles carry deletion vectors or delete files. Drag the slider or press Play to move through versions."))
             add(btnRow)
         }
 
@@ -148,7 +160,8 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
         }
 
         // Card 3: Interactive Ready Workspace (Tabs)
-        val selectedFileLabel = JBLabel("Click any file tile to inspect its partition, size, and deletion overlays.").apply {
+        val defaultTileHint = "Each tile is one data file (colour = size, hatched = has deletes/DVs). Click a tile for details."
+        val selectedFileLabel = JBLabel(defaultTileHint).apply {
             foreground = LakehouseUiPalette.TEXT_MUTED
             font = font.deriveFont(Font.PLAIN, JBUI.scale(11).toFloat())
             border = JBUI.Borders.empty(3, 8)
@@ -159,7 +172,7 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
                 val dvNote = if (tile.deleteOverlayCount > 0) " · Deletes/DVs: ${tile.deleteOverlayCount}" else ""
                 "Selected: ${tile.path} · Partition [${tile.partitionDisplay}] · ${LakehouseUiPalette.formatBytes(tile.sizeBytes)} [${tile.sizeBucket.label}]$dvNote"
             } else {
-                "Click any file tile to inspect its partition, size, and deletion overlays."
+                defaultTileHint
             }
         }
         val healthStrip = HealthSummaryStrip {
@@ -190,6 +203,7 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
             add(allBtn)
             for (bucket in SizeBucket.entries) {
                 val bBtn = JToggleButton(bucket.label).apply {
+                    toolTipText = "Show only data files in the ${bucket.label} range"
                     font = font.deriveFont(Font.PLAIN, JBUI.scale(11).toFloat())
                     foreground = LakehouseUiPalette.colorForBucket(bucket)
                     addActionListener {
@@ -286,6 +300,11 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
             addTab("Data-Skipping Simulator", dataSkippingPanel)
             addTab("Lineage & Diff", lineageDiffPanel)
             addTab("Maintenance SQL", maintenanceSqlPanel)
+            setToolTipTextAt(0, "File layout: one tile per data file, coloured by size. Use the slider to move through table versions.")
+            setToolTipTextAt(1, "Table summary, health findings, and a per-partition breakdown.")
+            setToolTipTextAt(2, "Type a SQL WHERE clause to see which files would be scanned vs. skipped, without running a query.")
+            setToolTipTextAt(3, "Version history, schema, and a diff of files, bytes and columns between any two versions.")
+            setToolTipTextAt(4, "Copy-ready OPTIMIZE / VACUUM / rewrite_data_files SQL for the partitions that need it. Nothing is run for you.")
         }
 
         bodyPanel.add(welcomePanel, "WELCOME")

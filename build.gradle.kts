@@ -11,7 +11,7 @@ subprojects {
     apply(plugin = "org.jetbrains.kotlin.jvm")
 
     group = "com.lakehouselens"
-    version = "0.1.2"
+    version = "0.1.3"
 
     repositories {
         mavenCentral()

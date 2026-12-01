@@ -26,7 +26,33 @@ Lakehouse Lens never downloads your Parquet row data. It reads **only table meta
 
 ---
 
-## Quickstart
+## Getting Started
+
+1. **Install** from the JetBrains Marketplace: *Settings → Plugins → Marketplace → "Lakehouse Lens"*. A **Lakehouse Lens** tool window appears at the bottom of the IDE.
+2. **Try the demo:** click **Load Demo Lakehouse** to explore a sample Delta table with 10 versions.
+3. **Use your own table:** click **Open Local Table...** and choose the table's root folder (it contains `_delta_log/` for Delta, or `metadata/` for Iceberg), or right-click that folder in the Project tree and choose **Inspect in Lakehouse Lens**. For S3, R2, MinIO and other S3-compatible storage, click **Connect Remote...**.
+
+### Reading the heatmap
+
+- **Each tile is one data file; each row is a partition.** A wall of red tiles means small-file bloat.
+- **Colour shows file size:** red `< 1 MB`, orange `1-16 MB`, teal `16-64 MB`, green `64-256 MB`, blue `> 256 MB`.
+- **Hatched tiles** carry deletion vectors or delete files.
+- **Drag the slider** (or press **Play**) to move through table versions and watch the layout change.
+- The **Top Diagnosis** card summarizes the most important finding. Dollar figures are rough estimates, and their assumptions are listed in the Overview tab.
+
+### What each tab is for
+
+| Tab | Use it to |
+| :--- | :--- |
+| Time-Scrub Heatmap | See file sizes per partition and how they changed across versions |
+| Overview & Findings | Read the table summary, health findings and a per-partition breakdown |
+| Data-Skipping Simulator | Type a SQL `WHERE` clause and see which files would be scanned vs. skipped, without running a query |
+| Lineage & Diff | Browse version history and diff files, bytes and columns between two versions |
+| Maintenance SQL | Copy `OPTIMIZE` / `VACUUM` / `rewrite_data_files` SQL scoped to the partitions that need it. Lakehouse Lens only generates SQL; it never runs anything on your tables |
+
+---
+
+## Build from Source
 
 ### Build & Run Sandboxed IDE Locally
 

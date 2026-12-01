@@ -13,11 +13,13 @@
       <li><b>Safe Maintenance SQL Generator:</b> Copy diagnosis-parameterized Spark SQL, Trino, and DuckDB cleanup commands with read-only dry-run previews and retention safety defaults.</li>
       <li><b>Local &amp; Direct Cloud Storage:</b> Inspect local directories, AWS S3 (Default Chain, SSO/AssumeRole Profiles, Static Keys, Anonymous), Cloudflare R2, SeaweedFS, Ceph, and MinIO using HTTP byte-range reads and OS PasswordSafe credentials. Includes a built-in 1-click 10-snapshot Demo Lakehouse.</li>
     </ul>
+    <p><b>How to start:</b> open the <b>Lakehouse Lens</b> tool window at the bottom of the IDE and click <b>Load Demo Lakehouse</b> to explore a sample table. For your own table, click <b>Open Local Table...</b> and choose the table's root folder (the one containing <code>_delta_log</code> for Delta, or <code>metadata</code> for Iceberg), or use <b>Connect Remote...</b> for S3-compatible storage. In the heatmap each tile is one data file, coloured by size: a wall of red tiles means small-file bloat.</p>
     <p><i>100% Free &amp; Open Source (Apache-2.0). Independent tool; not affiliated with or endorsed by the Apache Software Foundation, The Linux Foundation, or Databricks.</i></p>
     ]]></description>
 
     <change-notes><![CDATA[
     <ul>
+      <li><b>0.1.3:</b> Built-in onboarding: the welcome screen now explains how to get started and how to read the heatmap, tabs have explanatory tooltips, and the heatmap shows a hint about what tiles and colours mean. The README and this description gained a getting-started guide.</li>
       <li><b>0.1.2:</b> The Overview tab now lists partitions for Z-ordered tables too, and generated <code>OPTIMIZE</code> commands are scoped to the partitions that actually hold small files, even on tables with many partitions. Clearer pruning wording, thousands separators for record counts, and plainer "Resolved via" text.</li>
       <li><b>0.1.1:</b> Small-file findings are only CRITICAL when small files hold a meaningful share of the table's bytes. Generated maintenance SQL now covers every affected partition and matches its notes, with a separate <code>REORG TABLE ... APPLY (PURGE)</code> command for deletion vectors. Clearer snapshot labels, demo dates, and tool window layout.</li>
       <li><b>0.1.0 (Free Edition):</b> Initial public release with full Time-Scrub Heatmap, Offline Data-Skipping Simulator, Snapshot Lineage &amp; Schema Diff, Health &amp; FinOps Profiler, Maintenance SQL Generator, S3/R2/S3-compatible support, and 1-click 10-snapshot Demo Lakehouse.</li>
