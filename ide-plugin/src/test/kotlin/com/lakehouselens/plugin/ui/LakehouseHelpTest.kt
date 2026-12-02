@@ -18,6 +18,15 @@ class LakehouseHelpTest {
     }
 
     @Test
+    fun `help text includes the issue tracker and review links`() {
+        val text = LakehouseHelp.plainText()
+        assertTrue(text.contains(LakehouseHelp.ISSUES_URL))
+        assertTrue(text.contains(LakehouseHelp.REVIEWS_URL))
+        assertTrue(LakehouseHelp.ISSUES_URL.startsWith("https://github.com/"))
+        assertTrue(LakehouseHelp.REVIEWS_URL.startsWith("https://plugins.jetbrains.com/plugin/"))
+    }
+
+    @Test
     fun `there is one tooltip per tab and the colour legend covers all five size buckets`() {
         assertEquals(5, LakehouseHelp.TABS.size)
         val legend = LakehouseHelp.HEATMAP_GUIDE.joinToString(" ")

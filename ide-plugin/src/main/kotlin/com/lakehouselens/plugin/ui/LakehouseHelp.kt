@@ -6,7 +6,10 @@ package com.lakehouselens.plugin.ui
  */
 internal object LakehouseHelp {
 
-    const val TITLE = "Inspect Apache Iceberg & Delta Lake tables — no cluster needed"
+    const val REVIEWS_URL = "https://plugins.jetbrains.com/plugin/36609-lakehouse-lens/reviews"
+    const val ISSUES_URL = "https://github.com/Gnanesh-2007/lakehouse-lens/issues"
+
+    const val TITLE ="Inspect Apache Iceberg & Delta Lake tables — no cluster needed"
     const val TAGLINE = "See which partitions are full of tiny files, what a compaction would touch, and what changed between versions."
 
     val GET_STARTED: List<String> = listOf(
@@ -43,5 +46,9 @@ internal object LakehouseHelp {
         appendLine()
         appendLine("What each tab is for")
         TABS.forEach { (name, tip) -> appendLine("•  $name: $tip") }
+        appendLine()
+        appendLine("Feedback")
+        appendLine("Found a bug or have an idea? Report it at $ISSUES_URL")
+        appendLine("If Lakehouse Lens helped, a short review at $REVIEWS_URL means a lot.")
     }.trimEnd()
 }

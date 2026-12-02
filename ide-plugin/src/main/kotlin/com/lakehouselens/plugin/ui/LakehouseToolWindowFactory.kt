@@ -1,5 +1,6 @@
 package com.lakehouselens.plugin.ui
 
+import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
@@ -108,7 +109,18 @@ class LakehouseToolWindowFactory : ToolWindowFactory, DumbAware {
         val helpButton = JButton("?").apply {
             toolTipText = "How to use Lakehouse Lens"
             addActionListener {
-                Messages.showInfoMessage(project, LakehouseHelp.plainText(), "Lakehouse Lens: How to Use")
+                val choice = Messages.showDialog(
+                    project,
+                    LakehouseHelp.plainText(),
+                    "Lakehouse Lens: How to Use",
+                    arrayOf("Close", "Report an Issue", "Leave a Review"),
+                    0,
+                    Messages.getInformationIcon(),
+                )
+                when (choice) {
+                    1 -> BrowserUtil.browse(LakehouseHelp.ISSUES_URL)
+                    2 -> BrowserUtil.browse(LakehouseHelp.REVIEWS_URL)
+                }
             }
         }
         headerLeft.add(helpButton)

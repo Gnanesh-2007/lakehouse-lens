@@ -52,6 +52,12 @@ Lakehouse Lens never downloads your Parquet row data. It reads **only table meta
 
 ---
 
+## Feedback
+
+Found a bug, or something confusing? Please [open an issue](https://github.com/Gnanesh-2007/lakehouse-lens/issues). Include your IDE version, the table format (Delta or Iceberg) and whether it is local or remote storage. If Lakehouse Lens helped, a short [review on the Marketplace](https://plugins.jetbrains.com/plugin/36609-lakehouse-lens/reviews) is a big help. The in-IDE **?** button links to both.
+
+---
+
 ## Build from Source
 
 ### Build & Run Sandboxed IDE Locally
