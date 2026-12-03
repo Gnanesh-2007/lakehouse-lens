@@ -17,7 +17,7 @@ data class ResolvedIcebergMetadata(
  */
 object IcebergMetadataResolver {
 
-    private val V_METADATA_REGEX = Regex("""^v(\d+)\.metadata\.json(\.gz)?$""")
+    private val V_METADATA_REGEX = Regex("""^v(\d+)\.(?:gz\.)?metadata\.json(?:\.gz)?$""")
     private val UUID_METADATA_REGEX = Regex("""^(\d+)-[^/]+\.metadata\.json(\.gz)?$""")
 
     fun resolve(
@@ -57,6 +57,7 @@ object IcebergMetadataResolver {
                 val candidates = listOf(
                     "metadata/v$version.metadata.json",
                     "metadata/v$version.metadata.json.gz",
+                    "metadata/v$version.gz.metadata.json",
                 )
                 for (candidate in candidates) {
                     if (safeExists(candidate)) {

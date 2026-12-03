@@ -293,6 +293,83 @@ class IcebergInspectorTest {
     }
 
     @Test
+    fun `Hadoop-style gz metadata file name is resolved via the version hint`(@TempDir tmp: Path) {
+        val schema = Schema(Types.NestedField.required(1, "id", Types.LongType.get()))
+        val spec = PartitionSpec.unpartitioned()
+        val ops = LocalTestTableOperations(tmp)
+        val table = ops.initialize(schema, spec)
+
+        val df = DataFiles.builder(spec)
+            .withPath("${table.location()}/data/part-0.parquet")
+            .withFormat(FileFormat.PARQUET)
+            .withRecordCount(100L)
+            .withFileSizeInBytes(10_000_000L)
+            .build()
+        table.newFastAppend().appendFile(df).commit()
+
+        // Rewrite v2 metadata JSON replacing local root with s3a://old-bucket/warehouse/orders and gzip it
+        val metaFiles = Files.list(tmp.resolve("metadata")).use { s ->
+            s.filter { it.fileName.toString().endsWith(".metadata.json") }.sorted().toList()
+        }
+        val latestMetaFile = metaFiles.last()
+        val localRootNorm = tmp.toAbsolutePath().toString().replace('\\', '/')
+        val rewrittenJson = Files.readString(latestMetaFile)
+            .replace(localRootNorm, "s3a://old-bucket/warehouse/orders")
+
+        val gzPath = tmp.resolve("metadata/v50.gz.metadata.json")
+        GZIPOutputStream(Files.newOutputStream(gzPath)).use { gz ->
+            gz.write(rewrittenJson.toByteArray(Charsets.UTF_8))
+        }
+        Files.writeString(tmp.resolve("metadata/version-hint.text"), "50")
+
+        val storage = LocalFileStorage(tmp)
+        val state = IcebergInspector.inspect(storage)
+        assertEquals(ResolutionMethod.VERSION_HINT, state.resolutionMethod)
+        assertEquals("metadata/v50.gz.metadata.json", state.resolvedMetadataPath)
+        assertEquals(1L, state.files.totalObservedDataFiles)
+        assertTrue(state.warnings.isNotEmpty())
+    }
+
+    @Test
+    fun `Hadoop-style gz metadata file name is found by directory listing without a hint`(@TempDir tmp: Path) {
+        val schema = Schema(Types.NestedField.required(1, "id", Types.LongType.get()))
+        val spec = PartitionSpec.unpartitioned()
+        val ops = LocalTestTableOperations(tmp)
+        val table = ops.initialize(schema, spec)
+
+        val df = DataFiles.builder(spec)
+            .withPath("${table.location()}/data/part-0.parquet")
+            .withFormat(FileFormat.PARQUET)
+            .withRecordCount(100L)
+            .withFileSizeInBytes(10_000_000L)
+            .build()
+        table.newFastAppend().appendFile(df).commit()
+
+        // Rewrite v2 metadata JSON replacing local root with s3a://old-bucket/warehouse/orders and gzip it
+        val metaFiles = Files.list(tmp.resolve("metadata")).use { s ->
+            s.filter { it.fileName.toString().endsWith(".metadata.json") }.sorted().toList()
+        }
+        val latestMetaFile = metaFiles.last()
+        val localRootNorm = tmp.toAbsolutePath().toString().replace('\\', '/')
+        val rewrittenJson = Files.readString(latestMetaFile)
+            .replace(localRootNorm, "s3a://old-bucket/warehouse/orders")
+
+        val gzPath = tmp.resolve("metadata/v50.gz.metadata.json")
+        GZIPOutputStream(Files.newOutputStream(gzPath)).use { gz ->
+            gz.write(rewrittenJson.toByteArray(Charsets.UTF_8))
+        }
+        
+        Files.deleteIfExists(tmp.resolve("metadata/version-hint.text"))
+
+        val storage = LocalFileStorage(tmp)
+        val state = IcebergInspector.inspect(storage)
+        assertEquals(ResolutionMethod.HIGHEST_METADATA_LISTING, state.resolutionMethod)
+        assertEquals("metadata/v50.gz.metadata.json", state.resolvedMetadataPath)
+        assertEquals(1L, state.files.totalObservedDataFiles)
+        assertTrue(state.warnings.isNotEmpty())
+    }
+
+    @Test
     fun `offline pruning simulator uses StaticTable planFiles and prunes exact files`(@TempDir tmp: Path) {
         val schema = Schema(
             Types.NestedField.required(1, "customer_id", Types.IntegerType.get()),

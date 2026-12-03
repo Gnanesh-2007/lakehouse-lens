@@ -30,7 +30,7 @@ class PathRebaser(
     fun toRelative(path: String): String {
         val norm = normalizeUriOrPath(path)
         if (!looksAbsolute(norm)) {
-            return norm.trimStart('/')
+            return relativeToTableRoot(norm.trimStart('/'))
         }
 
         for (rootVariant in expandSchemeAliases(normalizedRoot)) {
@@ -57,6 +57,23 @@ class PathRebaser(
         }
 
         return norm
+    }
+
+    /**
+     * Some writers (for example a PyIceberg catalog opened with a relative warehouse folder) record
+     * locations relative to the writer's working directory, such as `data/db/tbl/metadata/snap-1.avro`.
+     * Strip a recorded relative table location, or anchor on `metadata/`, so they resolve under the opened root.
+     */
+    private fun relativeToTableRoot(rel: String): String {
+        for (recorded in recordedPrefixes) {
+            if (looksAbsolute(recorded)) continue
+            val prefix = recorded.trim('/')
+            if (prefix.isEmpty()) continue
+            if (rel == prefix) return ""
+            if (rel.startsWith("$prefix/")) return rel.substring(prefix.length + 1)
+        }
+        val idx = rel.indexOf("/metadata/")
+        return if (idx > 0) rel.substring(idx + 1) else rel
     }
 
     /**

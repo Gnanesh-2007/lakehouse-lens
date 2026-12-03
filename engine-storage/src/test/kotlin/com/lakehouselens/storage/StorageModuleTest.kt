@@ -200,6 +200,27 @@ class StorageModuleTest {
     }
 
     @Test
+    fun `relative table locations recorded by the writer resolve under the opened root`() {
+        val withRecorded = PathRebaser(
+            openedRoot = "C:/tables/uuid",
+            recordedTableLocations = listOf("data/persistent/uuid"),
+        )
+        assertEquals(
+            "metadata/snap-1.avro",
+            withRecorded.toRelative("data/persistent/uuid/metadata/snap-1.avro"),
+        )
+        // Without a recorded location, a path containing /metadata/ is anchored on it.
+        val bare = PathRebaser(openedRoot = "C:/tables/uuid")
+        assertEquals(
+            "metadata/snap-2.avro",
+            bare.toRelative("some/other/dir/metadata/snap-2.avro"),
+        )
+        // Plain relative paths inside the table are untouched.
+        assertEquals("metadata/v1.metadata.json", bare.toRelative("metadata/v1.metadata.json"))
+        assertEquals("data/part-0.parquet", bare.toRelative("data/part-0.parquet"))
+    }
+
+    @Test
     fun `handles POSIX macOS-Linux paths, MinIO config, S3 pagination, 403, 404, and 503 throttling`() {
         val posixRebaser = PathRebaser(
             openedRoot = "/Users/dataeng/warehouse/orders",

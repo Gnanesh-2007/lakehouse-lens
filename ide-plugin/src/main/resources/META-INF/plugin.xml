@@ -20,6 +20,7 @@
 
     <change-notes><![CDATA[
     <ul>
+      <li><b>0.1.4:</b> Iceberg compatibility: tables whose metadata file is gzip-compressed with a name like <code>v1.gz.metadata.json</code> (as written by Hadoop-style catalogs) are now found, and tables that record relative file locations (for example from a PyIceberg catalog) now open. Tested against Spark- and PyIceberg-written Iceberg tables and Spark-written Delta tables.</li>
       <li><b>0.1.3:</b> Built-in onboarding: the welcome screen now explains how to get started and how to read the heatmap, tabs have explanatory tooltips, a new "?" toolbar button reopens the how-to guide at any time (with links to report an issue or leave a review), and the heatmap shows a hint about what tiles and colours mean. The README and this description gained a getting-started guide.</li>
       <li><b>0.1.2:</b> The Overview tab now lists partitions for Z-ordered tables too, and generated <code>OPTIMIZE</code> commands are scoped to the partitions that actually hold small files, even on tables with many partitions. Clearer pruning wording, thousands separators for record counts, and plainer "Resolved via" text.</li>
       <li><b>0.1.1:</b> Small-file findings are only CRITICAL when small files hold a meaningful share of the table's bytes. Generated maintenance SQL now covers every affected partition and matches its notes, with a separate <code>REORG TABLE ... APPLY (PURGE)</code> command for deletion vectors. Clearer snapshot labels, demo dates, and tool window layout.</li>
